@@ -102,8 +102,22 @@
     display: flex;
     gap: 10px;
     margin-top: 20px;
-    justify-content: center;
+    align-items: center;
     flex-wrap: wrap;
+  }
+  .controls .left {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .controls .right {
+    margin-left: auto;
+    display: flex;
+    gap: 10px;
+  }
+  button.success {
+    background: var(--accent-2);
+    color: #0f1220;
   }
   button {
     font: inherit;
@@ -211,12 +225,17 @@
       </div>
 
       <div class="controls">
-        <button id="startBtn">Start</button>
-        <button id="pauseBtn" class="secondary" disabled>Pause</button>
-        <button id="resetBtn" class="danger">Reset</button>
+        <div class="left">
+          <button id="startBtn">Start</button>
+          <button id="pauseBtn" class="secondary" disabled>Pause</button>
+          <button id="resetBtn" class="danger">Reset</button>
+        </div>
+        <div class="right">
+          <button id="doneBtn" class="success">Question complete (N)</button>
+        </div>
       </div>
 
-      <div class="hint">Tip: press space to start/pause, R to reset.</div>
+      <div class="hint">Tip: space to start/pause, N to mark a question complete, R to reset.</div>
     </div>
   </div>
 
@@ -231,6 +250,7 @@
   const startBtn = document.getElementById('startBtn');
   const pauseBtn = document.getElementById('pauseBtn');
   const resetBtn = document.getElementById('resetBtn');
+  const doneBtn = document.getElementById('doneBtn');
 
   let intervalSec = 90;
   let remainingMs = 90000;
@@ -363,10 +383,21 @@
   startBtn.addEventListener('click', () => running ? null : start());
   pauseBtn.addEventListener('click', pause);
   resetBtn.addEventListener('click', reset);
+  doneBtn.addEventListener('click', questionComplete);
+
+  function questionComplete() {
+    // Mark this question done ahead of the beep: bump counter, reset the
+    // countdown to the full interval, and keep running seamlessly.
+    ensureAudio();
+    qCount += 1;
+    remainingMs = intervalSec * 1000;
+    if (!running) start(); else render();
+  }
 
   document.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') return;
     if (e.code === 'Space') { e.preventDefault(); running ? pause() : start(); }
+    else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); questionComplete(); }
     else if (e.key === 'r' || e.key === 'R') { reset(); }
   });
 
