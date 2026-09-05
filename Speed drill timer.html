@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speed Drill Timer</title>
+<style>
+  :root {
+    --bg: #0f1220;
+    --panel: #1a1f3a;
+    --ink: #f4f6ff;
+    --muted: #9aa3c7;
+    --accent: #7c9cff;
+    --accent-2: #4ad9c4;
+    --danger: #ff6b6b;
+    --flash: #ffe66d;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  body.flash { animation: flashbg 0.6s ease-out; }
+  @keyframes flashbg {
+    0%   { background: var(--flash); }
+    100% { background: var(--bg); }
+  }
+  .wrap {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 32px 24px 48px;
+  }
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    margin: 0 0 4px;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 14px;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: var(--panel);
+    border-radius: 16px;
+    padding: 24px;
+    margin-bottom: 20px;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+  }
+  .countdown {
+    text-align: center;
+    padding: 32px 0 16px;
+  }
+  .countdown .value {
+    font-variant-numeric: tabular-nums;
+    font-size: 120px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -2px;
+    color: var(--accent);
+  }
+  .countdown.warn .value { color: var(--flash); }
+  .countdown.done .value { color: var(--danger); }
+  .countdown .label {
+    color: var(--muted);
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    margin-top: 12px;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-top: 24px;
+  }
+  .stat {
+    background: rgba(255,255,255,0.04);
+    border-radius: 12px;
+    padding: 14px 16px;
+    text-align: center;
+  }
+  .stat .n {
+    font-variant-numeric: tabular-nums;
+    font-size: 32px;
+    font-weight: 600;
+    color: var(--accent-2);
+  }
+  .stat .l {
+    color: var(--muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    margin-top: 4px;
+  }
+  .controls {
+    display: flex;
+    gap: 10px;
+    margin-top: 20px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  button {
+    font: inherit;
+    font-weight: 600;
+    padding: 12px 22px;
+    border-radius: 10px;
+    border: none;
+    cursor: pointer;
+    background: var(--accent);
+    color: #0f1220;
+    transition: transform 0.05s ease, opacity 0.15s ease;
+  }
+  button:hover { opacity: 0.9; }
+  button:active { transform: translateY(1px); }
+  button.secondary {
+    background: rgba(255,255,255,0.08);
+    color: var(--ink);
+  }
+  button.danger {
+    background: rgba(255,107,107,0.15);
+    color: var(--danger);
+  }
+  .interval-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 4px;
+  }
+  .interval-row label {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  input[type="number"] {
+    width: 90px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(0,0,0,0.25);
+    color: var(--ink);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .presets {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .preset {
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 600;
+    background: rgba(255,255,255,0.06);
+    color: var(--ink);
+    border-radius: 8px;
+    border: 1px solid transparent;
+    cursor: pointer;
+  }
+  .preset.active {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .hint {
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 12px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Speed drill timer</h1>
+    <div class="sub">Beeps every interval and starts the next round automatically.</div>
+
+    <div class="card">
+      <div class="interval-row">
+        <label for="interval">Interval (seconds):</label>
+        <input id="interval" type="number" min="1" max="600" value="90">
+        <div class="presets" id="presets">
+          <button class="preset" data-v="30">30s</button>
+          <button class="preset" data-v="60">60s</button>
+          <button class="preset active" data-v="90">90s</button>
+          <button class="preset" data-v="120">120s</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="countdown" id="countdown">
+        <div class="value" id="cd">90</div>
+        <div class="label">seconds to next beep</div>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <div class="n" id="qcount">0</div>
+          <div class="l">Questions</div>
+        </div>
+        <div class="stat">
+          <div class="n" id="elapsed">00:00</div>
+          <div class="l">Total elapsed</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="startBtn">Start</button>
+        <button id="pauseBtn" class="secondary" disabled>Pause</button>
+        <button id="resetBtn" class="danger">Reset</button>
+      </div>
+
+      <div class="hint">Tip: press space to start/pause, R to reset.</div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  const intervalInput = document.getElementById('interval');
+  const presets = document.querySelectorAll('.preset');
+  const cdEl = document.getElementById('cd');
+  const cdWrap = document.getElementById('countdown');
+  const qCountEl = document.getElementById('qcount');
+  const elapsedEl = document.getElementById('elapsed');
+  const startBtn = document.getElementById('startBtn');
+  const pauseBtn = document.getElementById('pauseBtn');
+  const resetBtn = document.getElementById('resetBtn');
+
+  let intervalSec = 90;
+  let remainingMs = 90000;
+  let elapsedMs = 0;
+  let qCount = 0;
+  let running = false;
+  let lastTick = null;
+  let rafId = null;
+
+  // Web Audio beep
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function beep() {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    // Two-tone chirp so it's unmistakable but not shrill
+    [ [880, 0.0, 0.18], [1320, 0.18, 0.22] ].forEach(([f, t0, dur]) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.0001, now + t0);
+      gain.gain.exponentialRampToValueAtTime(0.35, now + t0 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + t0 + dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now + t0);
+      osc.stop(now + t0 + dur + 0.02);
+    });
+  }
+  function flash() {
+    document.body.classList.remove('flash');
+    // reflow to restart animation
+    void document.body.offsetWidth;
+    document.body.classList.add('flash');
+  }
+
+  function fmtMMSS(ms) {
+    const total = Math.floor(ms / 1000);
+    const m = Math.floor(total / 60).toString().padStart(2, '0');
+    const s = (total % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function render() {
+    const s = Math.ceil(remainingMs / 1000);
+    cdEl.textContent = s;
+    cdWrap.classList.toggle('warn', s <= 5 && s > 0);
+    cdWrap.classList.toggle('done', s <= 0);
+    elapsedEl.textContent = fmtMMSS(elapsedMs);
+    qCountEl.textContent = qCount;
+    document.title = running ? `${s}s • Q${qCount + 1} — Speed drill` : 'Speed drill timer';
+  }
+
+  function tick(ts) {
+    if (!running) return;
+    if (lastTick == null) lastTick = ts;
+    const dt = ts - lastTick;
+    lastTick = ts;
+    remainingMs -= dt;
+    elapsedMs += dt;
+    if (remainingMs <= 0) {
+      // Fire beep, increment question count, roll over into next interval
+      qCount += 1;
+      beep();
+      flash();
+      // Preserve overshoot so timing doesn't drift
+      const overshoot = -remainingMs;
+      remainingMs = intervalSec * 1000 - overshoot;
+      if (remainingMs < 0) remainingMs = intervalSec * 1000;
+    }
+    render();
+    rafId = requestAnimationFrame(tick);
+  }
+
+  function setIntervalSec(v, fromInput) {
+    v = Math.max(1, Math.min(600, Math.floor(v || 1)));
+    intervalSec = v;
+    if (!fromInput) intervalInput.value = v;
+    // If not running, sync the countdown to the new interval
+    if (!running) {
+      remainingMs = intervalSec * 1000;
+      render();
+    }
+    presets.forEach(p => p.classList.toggle('active', Number(p.dataset.v) === v));
+  }
+
+  function start() {
+    ensureAudio();
+    if (running) return;
+    running = true;
+    lastTick = null;
+    startBtn.textContent = 'Running…';
+    startBtn.disabled = true;
+    pauseBtn.disabled = false;
+    rafId = requestAnimationFrame(tick);
+  }
+  function pause() {
+    if (!running) return;
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    startBtn.textContent = 'Resume';
+    startBtn.disabled = false;
+    pauseBtn.disabled = true;
+    render();
+  }
+  function reset() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    remainingMs = intervalSec * 1000;
+    elapsedMs = 0;
+    qCount = 0;
+    startBtn.textContent = 'Start';
+    startBtn.disabled = false;
+    pauseBtn.disabled = true;
+    render();
+  }
+
+  // Wire up
+  intervalInput.addEventListener('input', e => setIntervalSec(Number(e.target.value), true));
+  intervalInput.addEventListener('change', e => setIntervalSec(Number(e.target.value), false));
+  presets.forEach(p => p.addEventListener('click', () => setIntervalSec(Number(p.dataset.v), false)));
+  startBtn.addEventListener('click', () => running ? null : start());
+  pauseBtn.addEventListener('click', pause);
+  resetBtn.addEventListener('click', reset);
+
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.code === 'Space') { e.preventDefault(); running ? pause() : start(); }
+    else if (e.key === 'r' || e.key === 'R') { reset(); }
+  });
+
+  setIntervalSec(90, false);
+  render();
+})();
+</script>
+</body>
+</html>
