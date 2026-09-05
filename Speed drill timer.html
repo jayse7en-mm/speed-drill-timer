@@ -583,8 +583,9 @@
   function render() {
     examCdEl.textContent = fmtHMS(remainingMs);
     const sLeft = Math.ceil(remainingMs / 1000);
-    examCdWrap.classList.toggle('warn', sLeft <= 60 && sLeft > 0);
-    examCdWrap.classList.toggle('done', sLeft <= 0);
+    // Under 10 min: yellow. Under 5 min: red. At zero: red (done).
+    examCdWrap.classList.toggle('warn', sLeft <= 600 && sLeft > 300);
+    examCdWrap.classList.toggle('done', sLeft <= 300);
     if (running) {
       document.title = `${fmtHMS(remainingMs)} — Exam timer`;
     }
