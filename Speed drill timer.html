@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Speed Drill Timer</title>
+<title>Practice Timers</title>
 <style>
   :root {
     --bg: #0f1220;
@@ -187,10 +187,47 @@
     margin-top: 12px;
     text-align: center;
   }
+  .tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--panel);
+    padding: 4px;
+    border-radius: 12px;
+    margin-bottom: 24px;
+  }
+  .tab {
+    flex: 1;
+    padding: 10px 16px;
+    text-align: center;
+    font: inherit;
+    font-weight: 600;
+    font-size: 14px;
+    background: transparent;
+    color: var(--muted);
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .tab.active {
+    background: rgba(124,156,255,0.15);
+    color: var(--accent);
+  }
+  .view { display: none; }
+  .view.active { display: block; }
+  .countdown .value.big {
+    font-size: 96px;
+    letter-spacing: -1px;
+  }
 </style>
 </head>
 <body>
   <div class="wrap">
+    <div class="tabs" role="tablist">
+      <button class="tab active" id="tabDrill" role="tab">Speed drill</button>
+      <button class="tab" id="tabExam" role="tab">Exam timer</button>
+    </div>
+
+    <div class="view active" id="viewDrill">
     <h1>Speed drill timer</h1>
     <div class="sub">Beeps every interval and starts the next round automatically.</div>
 
@@ -236,6 +273,43 @@
       </div>
 
       <div class="hint">Tip: space to start/pause, N to mark a question complete, R to reset.</div>
+    </div>
+    </div>
+
+    <div class="view" id="viewExam">
+    <h1>Exam timer</h1>
+    <div class="sub">Full-length countdown with spoken warnings at 30, 5, and 1 minute remaining.</div>
+
+    <div class="card">
+      <div class="interval-row">
+        <label for="examMin">Duration (minutes):</label>
+        <input id="examMin" type="number" min="1" max="600" value="60">
+        <div class="presets" id="examPresets">
+          <button class="preset" data-v="30">30m</button>
+          <button class="preset" data-v="45">45m</button>
+          <button class="preset active" data-v="60">60m</button>
+          <button class="preset" data-v="90">90m</button>
+          <button class="preset" data-v="120">120m</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="countdown" id="examCountdown">
+        <div class="value big" id="examCd">60:00</div>
+        <div class="label">time remaining</div>
+      </div>
+
+      <div class="controls">
+        <div class="left">
+          <button id="examStartBtn">Start</button>
+          <button id="examPauseBtn" class="secondary" disabled>Pause</button>
+          <button id="examResetBtn" class="danger">Reset</button>
+        </div>
+      </div>
+
+      <div class="hint">Spoken warnings at 30 min, 5 min, and 1 min remaining. Final beep + flash at zero.</div>
+    </div>
     </div>
   </div>
 
@@ -420,6 +494,225 @@
 
   setIntervalSec(90, false);
   render();
+})();
+
+// ---------- Exam timer ----------
+(() => {
+  const examMinInput = document.getElementById('examMin');
+  const examPresets = document.querySelectorAll('#examPresets .preset');
+  const examCdEl = document.getElementById('examCd');
+  const examCdWrap = document.getElementById('examCountdown');
+  const startBtn = document.getElementById('examStartBtn');
+  const pauseBtn = document.getElementById('examPauseBtn');
+  const resetBtn = document.getElementById('examResetBtn');
+
+  let durationSec = 60 * 60;
+  let remainingMs = durationSec * 1000;
+  let running = false;
+  let lastTick = null;
+  let rafId = null;
+  let firedWarnings = new Set(); // 'thirty', 'five', 'one', 'zero'
+
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function finalBeep() {
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    // Longer, more urgent three-tone alert
+    [ [660, 0.0, 0.3], [660, 0.35, 0.3], [990, 0.7, 0.6] ].forEach(([f, t0, dur]) => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(0.0001, now + t0);
+      gain.gain.exponentialRampToValueAtTime(0.4, now + t0 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + t0 + dur);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now + t0);
+      osc.stop(now + t0 + dur + 0.02);
+    });
+  }
+  function softChime() {
+    // Gentle single tone before a spoken warning so it isn't missed
+    if (!audioCtx) return;
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = 880;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.25, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.52);
+  }
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.rate = 0.95;
+      u.pitch = 1.0;
+      u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* ignore */ }
+  }
+  function flash() {
+    document.body.classList.remove('flash');
+    void document.body.offsetWidth;
+    document.body.classList.add('flash');
+  }
+
+  function fmtHMS(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const mm = m.toString().padStart(2, '0');
+    const ss = s.toString().padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+
+  function render() {
+    examCdEl.textContent = fmtHMS(remainingMs);
+    const sLeft = Math.ceil(remainingMs / 1000);
+    examCdWrap.classList.toggle('warn', sLeft <= 60 && sLeft > 0);
+    examCdWrap.classList.toggle('done', sLeft <= 0);
+    if (running) {
+      document.title = `${fmtHMS(remainingMs)} — Exam timer`;
+    }
+  }
+
+  function checkWarnings(prevMs, nowMs) {
+    // Fire when crossing each threshold going down
+    const thresholds = [
+      { key: 'thirty', at: 30 * 60 * 1000, say: '30 minutes remaining' },
+      { key: 'five',   at: 5 * 60 * 1000,  say: '5 minutes remaining' },
+      { key: 'one',    at: 1 * 60 * 1000,  say: '1 minute remaining' },
+    ];
+    thresholds.forEach(t => {
+      if (!firedWarnings.has(t.key) && prevMs > t.at && nowMs <= t.at && nowMs > 0) {
+        firedWarnings.add(t.key);
+        softChime();
+        speak(t.say);
+      }
+    });
+    if (!firedWarnings.has('zero') && nowMs <= 0) {
+      firedWarnings.add('zero');
+      finalBeep();
+      flash();
+      speak('Time is up. Pens down.');
+      // Stop the ticker
+      running = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      startBtn.textContent = 'Start';
+      startBtn.disabled = false;
+      pauseBtn.disabled = true;
+      document.title = 'Time up — Exam timer';
+    }
+  }
+
+  function tick(ts) {
+    if (!running) return;
+    if (lastTick == null) lastTick = ts;
+    const dt = ts - lastTick;
+    lastTick = ts;
+    const prev = remainingMs;
+    remainingMs -= dt;
+    if (remainingMs < 0) remainingMs = 0;
+    checkWarnings(prev, remainingMs);
+    render();
+    if (running) rafId = requestAnimationFrame(tick);
+  }
+
+  function setDurationMin(v, fromInput) {
+    v = Math.max(1, Math.min(600, Math.floor(v || 1)));
+    durationSec = v * 60;
+    if (!fromInput) examMinInput.value = v;
+    if (!running) {
+      remainingMs = durationSec * 1000;
+      firedWarnings.clear();
+      render();
+    }
+    examPresets.forEach(p => p.classList.toggle('active', Number(p.dataset.v) === v));
+  }
+
+  function start() {
+    ensureAudio();
+    // Speaking a silent utterance here "primes" speech synthesis on some browsers
+    // so later warnings aren't blocked.
+    if ('speechSynthesis' in window && !window._speechPrimed) {
+      try {
+        const u = new SpeechSynthesisUtterance(' ');
+        u.volume = 0; window.speechSynthesis.speak(u);
+        window._speechPrimed = true;
+      } catch (e) {}
+    }
+    if (running || remainingMs <= 0) return;
+    running = true;
+    lastTick = null;
+    startBtn.textContent = 'Running…';
+    startBtn.disabled = true;
+    pauseBtn.disabled = false;
+    rafId = requestAnimationFrame(tick);
+  }
+  function pause() {
+    if (!running) return;
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    startBtn.textContent = 'Resume';
+    startBtn.disabled = false;
+    pauseBtn.disabled = true;
+    render();
+  }
+  function reset() {
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = null;
+    remainingMs = durationSec * 1000;
+    firedWarnings.clear();
+    startBtn.textContent = 'Start';
+    startBtn.disabled = false;
+    pauseBtn.disabled = true;
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    render();
+  }
+
+  examMinInput.addEventListener('input', e => setDurationMin(Number(e.target.value), true));
+  examMinInput.addEventListener('change', e => setDurationMin(Number(e.target.value), false));
+  examPresets.forEach(p => p.addEventListener('click', () => setDurationMin(Number(p.dataset.v), false)));
+  startBtn.addEventListener('click', () => running ? null : start());
+  pauseBtn.addEventListener('click', pause);
+  resetBtn.addEventListener('click', reset);
+
+  setDurationMin(60, false);
+  render();
+})();
+
+// ---------- Tab switching ----------
+(() => {
+  const tabDrill = document.getElementById('tabDrill');
+  const tabExam = document.getElementById('tabExam');
+  const viewDrill = document.getElementById('viewDrill');
+  const viewExam = document.getElementById('viewExam');
+  function show(which) {
+    const drill = which === 'drill';
+    tabDrill.classList.toggle('active', drill);
+    tabExam.classList.toggle('active', !drill);
+    viewDrill.classList.toggle('active', drill);
+    viewExam.classList.toggle('active', !drill);
+  }
+  tabDrill.addEventListener('click', () => show('drill'));
+  tabExam.addEventListener('click', () => show('exam'));
 })();
 </script>
 </body>

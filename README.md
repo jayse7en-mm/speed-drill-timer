@@ -1,28 +1,32 @@
 # speed-drill-timer
 
-A tiny single-file HTML interval timer for timed practice drills (built for 11+ maths speed rounds, but useful anywhere you want a repeating countdown with a per-item lap button).
+Two tiny practice timers in one single-file HTML page. Built for 11+ maths preparation but useful anywhere.
 
 ## Usage
 
-Open `Speed drill timer.html` in any modern browser (Chrome, Edge, Safari, Firefox) — no install, no build, no server. Works on Windows and Mac.
+Open `Speed drill timer.html` in any modern browser (Chrome, Edge, Safari, Firefox) — no install, no build, no server. Works on Windows and Mac. Tabs at the top switch between the two timers.
 
-Browsers block audio until the page is interacted with, so **click Start once** at the beginning of a session to unlock sound. After that, keyboard shortcuts work fine.
+Browsers block audio and speech until the page is interacted with, so **click Start once** at the beginning of a session to unlock sound. After that, everything works normally.
 
-## Features
+## Speed drill
 
-- **Repeating countdown** — beeps and flashes the screen at the end of each interval, then automatically starts the next round. Drift-corrected so it stays on schedule over long sessions.
-- **Interval control** — editable field with presets for 30 / 60 / 90 / 120 seconds (default 90).
-- **Question complete button** — mark a question done early. Increments the counter and resets the countdown back to the full interval without waiting for the beep. Plays a soft blip for feedback.
-- **Live stats** — questions completed and total elapsed time.
-- **Browser tab title** shows the live countdown so you can keep the window in the background.
+A repeating interval timer for rapid-fire question practice.
 
-## Keyboard shortcuts
+- Beeps and flashes at the end of each interval, then automatically starts the next round (drift-corrected).
+- Editable interval with presets for **30 / 60 / 90 / 120 seconds** (default 90).
+- **Question complete** button (or **N** key) marks a question done ahead of the beep — increments the counter and restarts the countdown from full. Plays a soft blip for feedback.
+- Live counters for questions completed and total elapsed time.
 
-| Key | Action |
-| --- | --- |
-| Space | Start / pause |
-| N | Mark question complete |
-| R | Reset |
+**Shortcuts:** Space start/pause · N question complete · R reset
+
+## Exam timer
+
+A single long-form countdown for full mock papers.
+
+- Editable duration with presets for **30 / 45 / 60 / 90 / 120 minutes** (default 60). Does not auto-restart.
+- **Spoken warnings** at 30, 5, and 1 minute remaining (browser speech synthesis).
+- Final three-tone alert and screen flash at zero, plus a spoken "time is up, pens down".
+- Start / Pause / Reset controls.
 
 ## Files
 
