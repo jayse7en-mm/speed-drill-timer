@@ -218,6 +218,39 @@
     font-size: 96px;
     letter-spacing: -1px;
   }
+  .phase-badge {
+    display: inline-block;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  .phase-badge.reading {
+    background: rgba(74,217,196,0.15);
+    color: var(--accent-2);
+  }
+  .phase-badge.exam {
+    background: rgba(124,156,255,0.15);
+    color: var(--accent);
+  }
+  .checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .checkbox-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .checkbox-row label { cursor: pointer; }
 </style>
 </head>
 <body>
@@ -292,12 +325,17 @@
           <button class="preset" data-v="120">120m</button>
         </div>
       </div>
+      <div class="checkbox-row">
+        <input type="checkbox" id="readingChk">
+        <label for="readingChk">Include 10 minutes reading time before the exam</label>
+      </div>
     </div>
 
     <div class="card">
       <div class="countdown" id="examCountdown">
+        <div class="phase-badge exam" id="phaseBadge" style="display:none">Exam</div>
         <div class="value big" id="examCd">60:00</div>
-        <div class="label">time remaining</div>
+        <div class="label" id="examCdLabel">time remaining</div>
       </div>
 
       <div class="controls">
@@ -308,7 +346,7 @@
         </div>
       </div>
 
-      <div class="hint">Spoken warnings at 30 min, 5 min, and 1 min remaining. Final beep + flash at zero.</div>
+      <div class="hint">Spoken warnings at 30 min, 5 min, and 1 min remaining of exam time. Final beep + flash at zero.</div>
     </div>
     </div>
   </div>
@@ -501,17 +539,24 @@
   const examMinInput = document.getElementById('examMin');
   const examPresets = document.querySelectorAll('#examPresets .preset');
   const examCdEl = document.getElementById('examCd');
+  const examCdLabel = document.getElementById('examCdLabel');
   const examCdWrap = document.getElementById('examCountdown');
+  const phaseBadge = document.getElementById('phaseBadge');
+  const readingChk = document.getElementById('readingChk');
   const startBtn = document.getElementById('examStartBtn');
   const pauseBtn = document.getElementById('examPauseBtn');
   const resetBtn = document.getElementById('examResetBtn');
 
+  const READING_MS = 10 * 60 * 1000;
+
   let durationSec = 60 * 60;
-  let remainingMs = durationSec * 1000;
+  let readingEnabled = false;
+  let phase = 'exam'; // 'reading' | 'exam'
+  let remainingMs = durationSec * 1000; // remaining ms in current phase
   let running = false;
   let lastTick = null;
   let rafId = null;
-  let firedWarnings = new Set(); // 'thirty', 'five', 'one', 'zero'
+  let firedWarnings = new Set(); // 'reading_end', 'thirty', 'five', 'one', 'zero'
 
   let audioCtx = null;
   function ensureAudio() {
@@ -583,16 +628,44 @@
   function render() {
     examCdEl.textContent = fmtHMS(remainingMs);
     const sLeft = Math.ceil(remainingMs / 1000);
-    // Under 10 min: yellow. Under 5 min: red. At zero: red (done).
-    examCdWrap.classList.toggle('warn', sLeft <= 600 && sLeft > 300);
-    examCdWrap.classList.toggle('done', sLeft <= 300);
+    if (phase === 'reading') {
+      // Neutral colour during reading — no urgency
+      examCdWrap.classList.remove('warn', 'done');
+      examCdLabel.textContent = 'reading time remaining';
+      phaseBadge.textContent = 'Reading';
+      phaseBadge.className = 'phase-badge reading';
+      phaseBadge.style.display = 'inline-block';
+    } else {
+      // Exam phase: under 10 min yellow, under 5 min red
+      examCdWrap.classList.toggle('warn', sLeft <= 600 && sLeft > 300);
+      examCdWrap.classList.toggle('done', sLeft <= 300);
+      examCdLabel.textContent = 'exam time remaining';
+      if (readingEnabled) {
+        phaseBadge.textContent = 'Exam';
+        phaseBadge.className = 'phase-badge exam';
+        phaseBadge.style.display = 'inline-block';
+      } else {
+        phaseBadge.style.display = 'none';
+      }
+    }
     if (running) {
-      document.title = `${fmtHMS(remainingMs)} — Exam timer`;
+      const prefix = phase === 'reading' ? 'Reading' : 'Exam';
+      document.title = `${fmtHMS(remainingMs)} — ${prefix}`;
     }
   }
 
   function checkWarnings(prevMs, nowMs) {
-    // Fire when crossing each threshold going down
+    if (phase === 'reading') {
+      // Only one event during reading: it ending. Transition to exam phase.
+      if (nowMs <= 0) {
+        phase = 'exam';
+        remainingMs = durationSec * 1000;
+        softChime();
+        speak('Reading time is over. You may now begin the exam.');
+      }
+      return;
+    }
+    // Exam phase: standard warnings, based on remaining exam time only
     const thresholds = [
       { key: 'thirty', at: 30 * 60 * 1000, say: '30 minutes remaining' },
       { key: 'five',   at: 5 * 60 * 1000,  say: '5 minutes remaining' },
@@ -610,7 +683,6 @@
       finalBeep();
       flash();
       speak('Time is up. Pens down.');
-      // Stop the ticker
       running = false;
       if (rafId) cancelAnimationFrame(rafId);
       rafId = null;
@@ -638,12 +710,15 @@
     v = Math.max(1, Math.min(600, Math.floor(v || 1)));
     durationSec = v * 60;
     if (!fromInput) examMinInput.value = v;
-    if (!running) {
-      remainingMs = durationSec * 1000;
-      firedWarnings.clear();
-      render();
-    }
+    if (!running) resetToStart();
     examPresets.forEach(p => p.classList.toggle('active', Number(p.dataset.v) === v));
+  }
+
+  function resetToStart() {
+    phase = readingEnabled ? 'reading' : 'exam';
+    remainingMs = readingEnabled ? READING_MS : durationSec * 1000;
+    firedWarnings.clear();
+    render();
   }
 
   function start() {
@@ -658,11 +733,21 @@
       } catch (e) {}
     }
     if (running || remainingMs <= 0) return;
+    // Only announce phase at the very start of the run (not on resume from pause)
+    const isFreshStart = startBtn.textContent === 'Start';
     running = true;
     lastTick = null;
     startBtn.textContent = 'Running…';
     startBtn.disabled = true;
     pauseBtn.disabled = false;
+    if (isFreshStart) {
+      if (phase === 'reading') {
+        softChime();
+        speak('10 minutes reading time. You may read the paper, but do not write.');
+      } else if (readingEnabled === false) {
+        // No spoken intro for plain exam start — keep existing behaviour
+      }
+    }
     rafId = requestAnimationFrame(tick);
   }
   function pause() {
@@ -679,18 +764,20 @@
     running = false;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = null;
-    remainingMs = durationSec * 1000;
-    firedWarnings.clear();
     startBtn.textContent = 'Start';
     startBtn.disabled = false;
     pauseBtn.disabled = true;
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    render();
+    resetToStart();
   }
 
   examMinInput.addEventListener('input', e => setDurationMin(Number(e.target.value), true));
   examMinInput.addEventListener('change', e => setDurationMin(Number(e.target.value), false));
   examPresets.forEach(p => p.addEventListener('click', () => setDurationMin(Number(p.dataset.v), false)));
+  readingChk.addEventListener('change', e => {
+    readingEnabled = e.target.checked;
+    if (!running) resetToStart();
+  });
   startBtn.addEventListener('click', () => running ? null : start());
   pauseBtn.addEventListener('click', pause);
   resetBtn.addEventListener('click', reset);
