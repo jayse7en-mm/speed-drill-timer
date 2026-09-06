@@ -352,6 +352,31 @@
   </div>
 
 <script>
+// ---------- Shared coordination between the two timers ----------
+// Each timer registers itself. Starting one pauses the other, and switching
+// tabs pauses the timer on the tab you're leaving. Keyboard shortcuts are
+// gated to the currently visible tab.
+const App = (() => {
+  const timers = {};
+  let activeTab = 'drill';
+  return {
+    register(name, api) { timers[name] = api; },
+    notifyStart(name) {
+      Object.entries(timers).forEach(([n, t]) => {
+        if (n !== name && t.isRunning && t.isRunning()) t.pause();
+      });
+    },
+    setActiveTab(name) {
+      // Pause the timer on the tab we're leaving
+      if (activeTab !== name && timers[activeTab] && timers[activeTab].isRunning && timers[activeTab].isRunning()) {
+        timers[activeTab].pause();
+      }
+      activeTab = name;
+    },
+    isActive(name) { return activeTab === name; },
+  };
+})();
+
 (() => {
   const intervalInput = document.getElementById('interval');
   const presets = document.querySelectorAll('.preset');
@@ -474,6 +499,7 @@
   function start() {
     ensureAudio();
     if (running) return;
+    App.notifyStart('drill');
     running = true;
     lastTick = null;
     startBtn.textContent = 'Running…';
@@ -504,6 +530,8 @@
     render();
   }
 
+  App.register('drill', { isRunning: () => running, pause });
+
   // Wire up
   intervalInput.addEventListener('input', e => setIntervalSec(Number(e.target.value), true));
   intervalInput.addEventListener('change', e => setIntervalSec(Number(e.target.value), false));
@@ -525,6 +553,7 @@
 
   document.addEventListener('keydown', e => {
     if (e.target.tagName === 'INPUT') return;
+    if (!App.isActive('drill')) return;
     if (e.code === 'Space') { e.preventDefault(); running ? pause() : start(); }
     else if (e.key === 'n' || e.key === 'N') { e.preventDefault(); questionComplete(); }
     else if (e.key === 'r' || e.key === 'R') { reset(); }
@@ -733,6 +762,7 @@
       } catch (e) {}
     }
     if (running || remainingMs <= 0) return;
+    App.notifyStart('exam');
     // Only announce phase at the very start of the run (not on resume from pause)
     const isFreshStart = startBtn.textContent === 'Start';
     running = true;
@@ -782,6 +812,8 @@
   pauseBtn.addEventListener('click', pause);
   resetBtn.addEventListener('click', reset);
 
+  App.register('exam', { isRunning: () => running, pause });
+
   setDurationMin(60, false);
   render();
 })();
@@ -794,6 +826,8 @@
   const viewExam = document.getElementById('viewExam');
   function show(which) {
     const drill = which === 'drill';
+    // Pause the timer on the tab we're leaving before switching
+    App.setActiveTab(which);
     tabDrill.classList.toggle('active', drill);
     tabExam.classList.toggle('active', !drill);
     viewDrill.classList.toggle('active', drill);
